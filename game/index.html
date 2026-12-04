@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="EMBERWORD: a word game that burns. Find words on a letter lattice; every letter you use heats up and eventually burns out.">
+<meta name="theme-color" content="#14100d">
+<title>EMBERWORD — a word game that burns</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main id="app" aria-label="EMBERWORD game">
+  <section id="screen-title" class="screen" aria-label="Title and how to play">
+    <header class="brand">
+      <h1>EMBER<span>WORD</span></h1>
+      <p class="tagline">A word game that burns. Find words on the letter lattice — every letter you use heats up, cracks, and eventually burns out.</p>
+    </header>
+    <div class="howto">
+      <h2>How to play</h2>
+      <ul>
+        <li><strong>Build words</strong> of 4+ letters by clicking a letter, then clicking its neighbours (or dragging). Letters can be used once per word; diagonals count.</li>
+        <li><strong>Submit</strong> with <kbd>Enter</kbd> or the <em>Word</em> button. <kbd>Backspace</kbd> undoes a letter, <kbd>Esc</kbd> clears the path. Real words only.</li>
+        <li><strong>The twist — heat:</strong> every letter a word uses gains a crack. Three cracks and the letter <em>burns out</em> and is replaced by a fresh one. Burn letters early or lose them.</li>
+        <li><strong>Chain bonus:</strong> if your next word shares a letter with the one before, your chain grows and every word scores ×1.5, ×2, ×2.5… A word with no shared letter breaks the chain.</li>
+        <li><strong>Score:</strong> letter values (Q and Z are worth 10) plus a length bonus, all multiplied by your chain. You have <strong>90 seconds</strong>.</li>
+      </ul>
+      <div class="controls">
+        <h2>Controls</h2>
+        <p>Mouse or touch: click letters in order. Keyboard: type letters to pick a matching neighbour, <kbd>Enter</kbd> submits, <kbd>Backspace</kbd> undoes, <kbd>Esc</kbd> clears. <kbd>Space</kbd> starts a game.</p>
+      </div>
+    </div>
+    <button id="btn-start" class="big" type="button">Start game</button>
+    <p id="title-best" class="best-line"></p>
+  </section>
+
+  <section id="screen-play" class="screen hidden" aria-label="Game board">
+    <header class="hud">
+      <div class="hud-left">
+        <div class="score"><span class="label">Score</span><strong id="score">0</strong></div>
+        <div class="chain hidden" id="chain">CHAIN <b id="chain-n">×1</b></div>
+      </div>
+      <div class="hud-mid">
+        <div id="current-word" class="current-word" aria-live="polite"></div>
+        <div id="word-msg" class="word-msg" role="status"></div>
+      </div>
+      <div class="hud-right">
+        <div class="timer"><span class="label">Time</span><strong id="time">1:30</strong></div>
+        <div class="words-found"><span class="label">Words</span><strong id="words-count">0</strong></div>
+      </div>
+    </header>
+    <div id="board" class="board" role="group" aria-label="Letter lattice"></div>
+    <footer class="play-bar">
+      <button id="btn-undo" type="button">Undo <kbd>⌫</kbd></button>
+      <button id="btn-clear" type="button">Clear <kbd>Esc</kbd></button>
+      <button id="btn-submit" class="primary" type="button">Word <kbd>⏎</kbd></button>
+    </footer>
+    <aside id="feed" class="feed" aria-label="Words found"></aside>
+  </section>
+
+  <section id="screen-end" class="screen hidden" aria-label="Game over">
+    <header class="brand">
+      <h2 class="end-title">Time's up</h2>
+      <p class="tagline">The embers settle. Here's what you found.</p>
+    </header>
+    <div class="end-stats">
+      <div class="stat"><span>Final score</span><strong id="end-score">0</strong></div>
+      <div class="stat"><span>Words found</span><strong id="end-words">0</strong></div>
+      <div class="stat"><span>Letters burned</span><strong id="end-burned">0</strong></div>
+      <div class="stat"><span>Longest word</span><strong id="end-longest">—</strong></div>
+      <div class="stat"><span>Best score</span><strong id="end-best">0</strong></div>
+    </div>
+    <div class="end-words">
+      <h3>Best finds</h3>
+      <ol id="end-list"></ol>
+    </div>
+    <button id="btn-again" class="big" type="button">Play again <kbd>Space</kbd></button>
+  </section>
+
+  <p id="status" class="sr-only" role="status" aria-live="polite"></p>
+</main>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
