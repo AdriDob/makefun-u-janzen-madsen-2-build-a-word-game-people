@@ -2,7 +2,7 @@
 // count (0-2 cracks shown, 3 means it burns). Words are paths through edge- or
 // corner-adjacent tiles, each tile at most once per word.
 //
-// The twist lives here: submitWord() heats every tile the word touched, and a tile at
+// The twist lives here: heatPath() heats every tile the word touched, and a tile at
 // max heat burns out — it is removed at once and respawned as a fresh letter shortly
 // after, so the board you planned around keeps shifting under you.
 
@@ -16,7 +16,7 @@ export const MIN_WORD = 4;
 // Letter frequency, Scrabble-ish but vowel-boosted so boards stay playable.
 const BAG = 'EEEEEEEEEEEEAAAAAAAAAIIIIIIIOOOOOOOONNNNRRRRTTTTLLLLSSSSUUUUDDDDGGGBBCCMMPPFFHHVVWWYYKJXQZ';
 
-/** Tiles touching tile `i` (8-way), as indices. */
+/** Tiles touching tile `i` (all 8 neighbours), as indices. */
 export function neighbors(i) {
   const r = Math.floor(i / SIZE);
   const c = i % SIZE;
@@ -38,11 +38,16 @@ export function adjacent(a, b) {
   return ADJ[a].includes(b);
 }
 
+/** Draw one letter from the weighted bag. */
+function drawLetter(rand) {
+  return BAG[randInt(rand, BAG.length)];
+}
+
 /** A fresh board: letters drawn from the weighted bag, all cool. */
 export function createBoard(rand) {
   const letters = new Array(CELLS);
   const heat = new Array(CELLS).fill(0);
-  for (let i = 0; i < CELLS; i++) letters[i] = BAG[randInt(rand, BAG.length)];
+  for (let i = 0; i < CELLS; i++) letters[i] = drawLetter(rand);
   return { letters, heat, burning: new Set() };
 }
 
@@ -77,7 +82,7 @@ export function heatPath(board, path) {
 
 /** Respawn one burned tile with a fresh letter (called after the burn animation). */
 export function respawnTile(board, i, rand) {
-  board.letters[i] = BAG[randInt(rand, BAG.length)];
+  board.letters[i] = drawLetter(rand);
   board.heat[i] = 0;
   board.burning.delete(i);
 }

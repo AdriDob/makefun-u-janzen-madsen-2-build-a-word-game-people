@@ -1,4 +1,5 @@
-/* EMBERWORD — dark ember theme. Tiles glow as they heat; the whole page is one screen. */
+/* EMBERWORD — dark ember theme. Tiles glow as they heat; the whole page is one screen.
+   Sections: tokens and base, title screen, play screen (HUD, lattice, feed), end screen. */
 :root {
   --bg: #14100d;
   --bg2: #1c1512;
@@ -30,6 +31,7 @@ body {
 .hidden { display: none !important; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
+/* ---- title screen ---- */
 .brand { text-align: center; }
 .brand h1 {
   margin: 0; font-size: clamp(44px, 7vw, 76px); letter-spacing: 0.06em; font-weight: 800;

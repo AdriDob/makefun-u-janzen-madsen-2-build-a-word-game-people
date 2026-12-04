@@ -6,10 +6,16 @@
 <meta name="description" content="EMBERWORD: a word game that burns. Find words on a letter lattice; every letter you use heats up and eventually burns out.">
 <meta name="theme-color" content="#14100d">
 <title>EMBERWORD — a word game that burns</title>
+<!-- All styling lives in style.css; all behaviour in src/main.js and its modules. -->
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
+<!-- EMBERWORD: a Boggle-style word game with an ember twist. Every accepted word heats
+     the tiles it used; three cracks and a tile burns out and is replaced. The chain
+     multiplier rewards finding words that share letters with the word before them. -->
 <main id="app" aria-label="EMBERWORD game">
+
+  <!-- Title screen: brand, how-to-play, controls and the start button. -->
   <section id="screen-title" class="screen" aria-label="Title and how to play">
     <header class="brand">
       <h1>EMBER<span>WORD</span></h1>
@@ -33,6 +39,7 @@
     <p id="title-best" class="best-line"></p>
   </section>
 
+  <!-- Play screen: HUD, the 5x5 lattice, action buttons and the word feed. -->
   <section id="screen-play" class="screen hidden" aria-label="Game board">
     <header class="hud">
       <div class="hud-left">
@@ -57,6 +64,7 @@
     <aside id="feed" class="feed" aria-label="Words found"></aside>
   </section>
 
+  <!-- End screen: final stats and the best-scoring words of the round. -->
   <section id="screen-end" class="screen hidden" aria-label="Game over">
     <header class="brand">
       <h2 class="end-title">Time's up</h2>
@@ -76,6 +84,7 @@
     <button id="btn-again" class="big" type="button">Play again <kbd>Space</kbd></button>
   </section>
 
+  <!-- Visually hidden live region for screen-reader announcements. -->
   <p id="status" class="sr-only" role="status" aria-live="polite"></p>
 </main>
 <script type="module" src="./src/main.js"></script>

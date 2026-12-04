@@ -73,11 +73,9 @@ export function markSpawned(indices) {
 
 export function setHud({ score, chain, chainFactor, secondsLeft, words }) {
   el.score.textContent = String(score);
+  el.chain.classList.toggle('hidden', chain <= 0);
   if (chain > 0) {
-    el.chain.classList.remove('hidden');
     el.chainN.textContent = `×${chainFactor.toFixed(chainFactor % 1 ? 1 : 0)}`;
-  } else {
-    el.chain.classList.add('hidden');
   }
   const m = Math.floor(secondsLeft / 60);
   const s = secondsLeft % 60;
@@ -95,13 +93,15 @@ export function say(message, kind = '') {
   el.msg.className = `word-msg ${kind}`.trim();
 }
 
+const MAX_CHIPS = 24;
+
 /** Add a found word to the feed; returns the chip element for later highlight. */
 export function addFeedChip(word, points, chain) {
   const chip = document.createElement('span');
   chip.className = 'chip' + (chain > 0 ? ' hot' : '');
   chip.innerHTML = `${word} <b>+${points}</b>`;
   el.feed.prepend(chip);
-  while (el.feed.children.length > 24) el.feed.lastChild.remove();
+  while (el.feed.childElementCount > MAX_CHIPS) el.feed.lastElementChild.remove();
   return chip;
 }
 

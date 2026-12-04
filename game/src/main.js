@@ -109,18 +109,18 @@ function extendPath(i) {
   return true;
 }
 
-/** Keyboard entry: type a letter to grab the nearest matching neighbour. */
+/** Keyboard entry: type a letter to grab a matching tile next to the path's tip. */
 function extendByLetter(ch) {
   if (!board) return;
-  const want = ch.toUpperCase();
+  const letter = ch.toUpperCase();
   let candidates;
   if (path.length === 0) {
     candidates = [];
-    for (let i = 0; i < CELLS; i++) if (!board.burning.has(i) && board.letters[i] === want) candidates.push(i);
+    for (let i = 0; i < CELLS; i++) if (!board.burning.has(i) && board.letters[i] === letter) candidates.push(i);
   } else {
     const last = path[path.length - 1];
     candidates = neighbors(last).filter((i) =>
-      !board.burning.has(i) && !path.includes(i) && board.letters[i] === want);
+      !board.burning.has(i) && !path.includes(i) && board.letters[i] === letter);
   }
   if (candidates.length === 0) return;
   extendPath(candidates[Math.floor(rand() * candidates.length)]);
@@ -172,9 +172,13 @@ function submitPath() {
 
 // ---------------------------------------------------------------- flow
 
-function startGame() {
+function cancelRespawns() {
   for (const t of respawnTimers) clearTimeout(t);
   respawnTimers = [];
+}
+
+function startGame() {
+  cancelRespawns();
   rand = createRandom(seed);
   board = createBoard(rand);
   path = [];

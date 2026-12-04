@@ -17,8 +17,9 @@ export function basePoints(word) {
 
 /** Whether two words share at least one letter (the chain test). */
 export function sharesLetter(a, b) {
-  const set = new Set(a);
-  for (const ch of b) if (set.has(ch)) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const letters = new Set(short);
+  for (const ch of long) if (letters.has(ch)) return true;
   return false;
 }
 
@@ -31,3 +32,6 @@ export function chainFactor(chain) {
 export function wordPoints(word, chain) {
   return Math.round(basePoints(word) * chainFactor(chain));
 }
+
+// Re-exported for callers that only need the letter table.
+export { LETTER_VALUES as VALUES };
