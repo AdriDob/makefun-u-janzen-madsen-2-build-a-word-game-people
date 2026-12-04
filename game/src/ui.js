@@ -1,138 +1,183 @@
-// DOM helpers: the three screens, the tile grid, the HUD, the word feed and the
-// spoken status line. All rendering is plain DOM writes — no framework, no canvas.
+// UI layer for EMBERWORD: screen switching, tile grid construction, tile
+// repainting, HUD updates, the scrolling word feed and the screen-reader
+// status line. Everything is plain DOM writes — no framework, no canvas, no
+// virtual DOM.
 
 import { CELLS } from './board.js';
 
-const $ = (id) => document.getElementById(id);
+const byId = (id) => document.getElementById(id);
 
-const el = {
-  screens: { title: $('screen-title'), play: $('screen-play'), end: $('screen-end') },
-  score: $('score'), chain: $('chain'), chainN: $('chain-n'), time: $('time'),
-  wordsCount: $('words-count'), current: $('current-word'), msg: $('word-msg'),
-  board: $('board'), feed: $('feed'), status: $('status'),
-  endScore: $('end-score'), endWords: $('end-words'), endBurned: $('end-burned'),
-  endLongest: $('end-longest'), endBest: $('end-best'), endList: $('end-list'),
-  titleBest: $('title-best'),
-  btnStart: $('btn-start'), btnAgain: $('btn-again'),
-  btnUndo: $('btn-undo'), btnClear: $('btn-clear'), btnSubmit: $('btn-submit'),
+// Grab every element the game touches once, up front.
+const refs = {
+  screens: {
+    title: byId('screen-title'),
+    play: byId('screen-play'),
+    end: byId('screen-end'),
+  },
+  score: byId('score'),
+  chain: byId('chain'),
+  chainN: byId('chain-n'),
+  time: byId('time'),
+  wordsCount: byId('words-count'),
+  current: byId('current-word'),
+  msg: byId('word-msg'),
+  board: byId('board'),
+  feed: byId('feed'),
+  status: byId('status'),
+  endScore: byId('end-score'),
+  endWords: byId('end-words'),
+  endBurned: byId('end-burned'),
+  endLongest: byId('end-longest'),
+  endBest: byId('end-best'),
+  endList: byId('end-list'),
+  titleBest: byId('title-best'),
+  btnStart: byId('btn-start'),
+  btnAgain: byId('btn-again'),
+  btnUndo: byId('btn-undo'),
+  btnClear: byId('btn-clear'),
+  btnSubmit: byId('btn-submit'),
 };
 
-let tileEls = [];
+let tileButtons = [];
 
-/** Show one screen by name ('title' | 'play' | 'end'). */
+/** Toggle the three .screen sections so exactly `name` is visible. */
 export function showScreen(name) {
-  for (const key of Object.keys(el.screens)) {
-    el.screens[key].classList.toggle('hidden', key !== name);
-  }
+  Object.keys(refs.screens).forEach((key) => {
+    refs.screens[key].classList.toggle('hidden', key !== name);
+  });
 }
 
-/** Build the 25 tile buttons once; returns them for the input layer. */
+/**
+ * Create the CELLS tile <button>s inside #board once. Each tile holds a
+ * letter span and a three-dot heat indicator. Returns the button list for
+ * the input layer.
+ */
 export function buildTiles() {
-  el.board.innerHTML = '';
-  tileEls = [];
-  for (let i = 0; i < CELLS; i++) {
-    const t = document.createElement('button');
-    t.type = 'button';
-    t.className = 'tile';
-    t.dataset.i = String(i);
-    t.setAttribute('aria-label', `letter tile ${i + 1}`);
-    const ltr = document.createElement('span');
-    ltr.className = 'ltr';
-    const dots = document.createElement('span');
-    dots.className = 'heat';
-    dots.innerHTML = '<i></i><i></i><i></i>';
-    t.append(ltr, dots);
-    el.board.appendChild(t);
-    tileEls.push(t);
+  refs.board.innerHTML = '';
+  tileButtons = [];
+  for (let i = 0; i < CELLS; i += 1) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tile';
+    btn.dataset.i = String(i);
+    btn.setAttribute('aria-label', `letter tile ${i + 1}`);
+
+    const letter = document.createElement('span');
+    letter.className = 'ltr';
+
+    const heatDots = document.createElement('span');
+    heatDots.className = 'heat';
+    heatDots.innerHTML = '<i></i><i></i><i></i>';
+
+    btn.append(letter, heatDots);
+    refs.board.appendChild(btn);
+    tileButtons.push(btn);
   }
-  return tileEls;
+  return tileButtons;
 }
 
-/** Repaint every tile from the board model and the current path. */
+/**
+ * Repaint all tiles from the board model. Heat drives the h1/h2/h3 crack
+ * classes (3 = fully cracked), the current path adds 'in-path', tiles that
+ * just ignited add 'burning', and burning tiles show a dot instead of a letter.
+ */
 export function renderTiles(board, path, burningNow) {
-  const inPath = new Set(path);
-  for (let i = 0; i < CELLS; i++) {
-    const t = tileEls[i];
+  const pathSet = new Set(path);
+  for (let i = 0; i < CELLS; i += 1) {
+    const btn = tileButtons[i];
     const heat = board.heat[i];
-    t.querySelector('.ltr').textContent = board.burning.has(i) ? '·' : board.letters[i];
-    t.className = 'tile'
+    btn.querySelector('.ltr').textContent = board.burning.has(i)
+      ? '·'
+      : board.letters[i];
+    btn.className = 'tile'
       + (heat > 0 && heat < 3 ? ` h${heat}` : '')
       + (heat >= 3 && !board.burning.has(i) ? ' h3' : '')
-      + (inPath.has(i) ? ' in-path' : '')
+      + (pathSet.has(i) ? ' in-path' : '')
       + (burningNow.has(i) ? ' burning' : '');
   }
 }
 
-/** Mark freshly spawned tiles so they play their spawn animation. */
+/** Flash the spawn animation on freshly respawned tiles. */
 export function markSpawned(indices) {
   for (const i of indices) {
-    tileEls[i]?.classList.add('spawn');
-    setTimeout(() => tileEls[i]?.classList.remove('spawn'), 450);
+    tileButtons[i]?.classList.add('spawn');
+    setTimeout(() => tileButtons[i]?.classList.remove('spawn'), 450);
   }
 }
 
+/** Top-bar numbers: score, chain chip, countdown clock, words found. */
 export function setHud({ score, chain, chainFactor, secondsLeft, words }) {
-  el.score.textContent = String(score);
-  el.chain.classList.toggle('hidden', chain <= 0);
+  refs.score.textContent = String(score);
+  refs.chain.classList.toggle('hidden', chain <= 0);
   if (chain > 0) {
-    el.chainN.textContent = `×${chainFactor.toFixed(chainFactor % 1 ? 1 : 0)}`;
+    refs.chainN.textContent = `×${chainFactor.toFixed(chainFactor % 1 ? 1 : 0)}`;
   }
-  const m = Math.floor(secondsLeft / 60);
-  const s = secondsLeft % 60;
-  el.time.textContent = `${m}:${String(s).padStart(2, '0')}`;
-  el.time.classList.toggle('low', secondsLeft <= 15);
-  el.wordsCount.textContent = String(words);
+  const minutes = Math.floor(secondsLeft / 60);
+  const secs = secondsLeft % 60;
+  refs.time.textContent = `${minutes}:${String(secs).padStart(2, '0')}`;
+  refs.time.classList.toggle('low', secondsLeft <= 15);
+  refs.wordsCount.textContent = String(words);
 }
 
+/** The word currently being spelled, shown above the board. */
 export function setCurrent(word) {
-  el.current.textContent = word;
+  refs.current.textContent = word;
 }
 
+/** Feedback line under the board; `kind` is 'ok' or 'bad' for colouring. */
 export function say(message, kind = '') {
-  el.msg.textContent = message;
-  el.msg.className = `word-msg ${kind}`.trim();
+  refs.msg.textContent = message;
+  refs.msg.className = `word-msg ${kind}`.trim();
 }
 
 const MAX_CHIPS = 24;
 
-/** Add a found word to the feed; returns the chip element for later highlight. */
+/**
+ * Prepend an accepted word to the feed (newest first), trimmed to MAX_CHIPS.
+ * Returns the chip element so callers can highlight it later.
+ */
 export function addFeedChip(word, points, chain) {
   const chip = document.createElement('span');
   chip.className = 'chip' + (chain > 0 ? ' hot' : '');
   chip.innerHTML = `${word} <b>+${points}</b>`;
-  el.feed.prepend(chip);
-  while (el.feed.childElementCount > MAX_CHIPS) el.feed.lastElementChild.remove();
+  refs.feed.prepend(chip);
+  while (refs.feed.childElementCount > MAX_CHIPS) refs.feed.lastElementChild.remove();
   return chip;
 }
 
+/** Empty the word feed (called on restart). */
 export function clearFeed() {
-  el.feed.innerHTML = '';
+  refs.feed.innerHTML = '';
 }
 
+/** Polite live-region announcement for screen readers. */
 export function announce(message) {
-  el.status.textContent = message;
+  refs.status.textContent = message;
 }
 
+/** Fill the end screen: five stat tiles plus the best-scoring words list. */
 export function fillEnd(stats) {
-  el.endScore.textContent = String(stats.score);
-  el.endWords.textContent = String(stats.words);
-  el.endBurned.textContent = String(stats.burned);
-  el.endLongest.textContent = stats.longest || '—';
-  el.endBest.textContent = String(stats.best);
-  el.endList.innerHTML = '';
-  for (const w of stats.top) {
+  refs.endScore.textContent = String(stats.score);
+  refs.endWords.textContent = String(stats.words);
+  refs.endBurned.textContent = String(stats.burned);
+  refs.endLongest.textContent = stats.longest || '—';
+  refs.endBest.textContent = String(stats.best);
+  refs.endList.innerHTML = '';
+  stats.top.forEach((entry) => {
     const li = document.createElement('li');
-    li.innerHTML = `<b>${w.word}</b> — ${w.points} pts (${w.length} letters)`;
-    el.endList.appendChild(li);
-  }
+    li.innerHTML = `<b>${entry.word}</b> — ${entry.points} pts (${entry.length} letters)`;
+    refs.endList.appendChild(li);
+  });
 }
 
+/** The title screen's "best score" line (blank when no best exists). */
 export function setTitleBest(best) {
-  el.titleBest.textContent = best > 0 ? `Best score so far: ${best}` : '';
+  refs.titleBest.textContent = best > 0 ? `Best score so far: ${best}` : '';
 }
 
+// Named export bundle used by main.js.
 export const ui = {
-  el,
+  el: refs,
   showScreen,
   buildTiles,
   renderTiles,

@@ -1,11 +1,23 @@
-// EMBERWORD — boot, input, the game loop and the screenshot staging.
+// EMBERWORD — entry point: boot sequence, pointer/keyboard input, the 90-second
+// round loop, scoring/chain bookkeeping and the ?shot= staging used for
+// deterministic screenshots taken by the submission tooling.
 //
-// One round lasts ROUND_SECONDS. The player spells words by clicking (or dragging
-// across, or typing) adjacent tiles; each accepted word heats its tiles toward burning
-// and feeds the chain multiplier. ?seed=N fixes the board; ?shot=help|play|end stages a
-// deterministic scene and sets window.__shotReady once painted, for screenshots.
+// A round lasts ROUND_SECONDS. Players spell words by clicking, dragging across
+// or typing adjacent tiles; each accepted word heats its tiles toward burning
+// and grows the chain multiplier when it shares a letter with the previous word.
+// ?seed=N pins the board; ?shot=help|play|end paints a staged scene and flips
+// window.__shotReady once the frame is on screen.
 
-import { CELLS, MIN_WORD, canExtend, createBoard, heatPath, neighbors, pathWord, respawnTile } from './board.js';
+import {
+  CELLS,
+  MIN_WORD,
+  canExtend,
+  createBoard,
+  heatPath,
+  neighbors as adjacentTiles,
+  pathWord,
+  respawnTile,
+} from './board.js';
 import { createRandom } from './rng.js';
 import { chainFactor, sharesLetter, wordPoints } from './scoring.js';
 import { loadDictionary, makeChecker } from './words.js';
@@ -16,12 +28,14 @@ const BEST_KEY = 'emberword.best.v1';
 const BURN_MS = 560;
 const MAX_FEED_WORDS = 200;
 
-const params = new URLSearchParams(window.location.search);
-const shot = params.get('shot');
-const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
-const seed = Number.isInteger(seedParam) ? seedParam >>> 0 : Math.floor(Math.random() * 4294967296);
+const query = new URLSearchParams(window.location.search);
+const shotMode = query.get('shot');
+const parsedSeed = Number.parseInt(query.get('seed') ?? '', 10);
+const seed = Number.isInteger(parsedSeed)
+  ? parsedSeed >>> 0
+  : Math.floor(Math.random() * 4294967296);
 
-// ---------------------------------------------------------------- game state
+// ------------------------------------------------------------ mutable state
 
 let rand = createRandom(seed);
 let board = null;
@@ -41,6 +55,8 @@ let dragging = false;
 let burningNow = new Set();
 let respawnTimers = [];
 
+// ------------------------------------------------------------ persistence
+
 function readBest() {
   try {
     return Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0;
@@ -53,9 +69,11 @@ function saveBest(value) {
   try {
     window.localStorage.setItem(BEST_KEY, String(value));
   } catch {
-    // Storage can be off (private windows): the best score then lasts this visit only.
+    // Private windows may refuse storage; the best then lasts the visit only.
   }
 }
+
+// ------------------------------------------------------------ derived state
 
 function currentWord() {
   return pathWord(board, path);
@@ -73,7 +91,7 @@ function refresh() {
   });
 }
 
-// ---------------------------------------------------------------- actions
+// ------------------------------------------------------------ path actions
 
 function clearPath() {
   path = [];
@@ -87,11 +105,14 @@ function undoPath() {
   }
 }
 
-/** Try to extend the path with tile `i`; returns true when the path changed. */
+/**
+ * Try to move the path tip onto tile `i`. Returns true when the path changed.
+ * Re-clicking an earlier path tile backtracks to it; a non-adjacent tile
+ * abandons the current path and starts a new one at `i`.
+ */
 function extendPath(i) {
   if (!board || board.burning.has(i)) return false;
   if (path.includes(i)) {
-    // Clicking a tile already on the path backtracks to it.
     const at = path.indexOf(i);
     if (at === path.length - 1) return false;
     path = path.slice(0, at + 1);
@@ -99,7 +120,6 @@ function extendPath(i) {
     return true;
   }
   if (!canExtend(board, path, i)) {
-    // A non-adjacent tile starts a fresh path.
     path = [i];
     refresh();
     return true;
@@ -109,40 +129,52 @@ function extendPath(i) {
   return true;
 }
 
-/** Keyboard entry: type a letter to grab a matching tile next to the path's tip. */
+/**
+ * Keyboard spelling: a typed letter grabs a matching tile — anywhere on the
+ * board for an empty path, or among the tip's neighbours once a path exists.
+ * Ties break by a seeded random draw.
+ */
 function extendByLetter(ch) {
   if (!board) return;
   const letter = ch.toUpperCase();
   let candidates;
   if (path.length === 0) {
     candidates = [];
-    for (let i = 0; i < CELLS; i++) if (!board.burning.has(i) && board.letters[i] === letter) candidates.push(i);
+    for (let i = 0; i < CELLS; i += 1) {
+      if (!board.burning.has(i) && board.letters[i] === letter) candidates.push(i);
+    }
   } else {
-    const last = path[path.length - 1];
-    candidates = neighbors(last).filter((i) =>
+    const tip = path[path.length - 1];
+    candidates = adjacentTiles(tip).filter((i) =>
       !board.burning.has(i) && !path.includes(i) && board.letters[i] === letter);
   }
   if (candidates.length === 0) return;
   extendPath(candidates[Math.floor(rand() * candidates.length)]);
 }
 
+/** Reject helper: flash the reason, then clear the message if still shown. */
+function reject(word, msg) {
+  ui.say(msg, 'bad');
+  ui.announce(msg);
+  setTimeout(() => {
+    if (currentWord() === word) ui.say('');
+  }, 1400);
+}
+
+/** Score and commit the word on the current path, or reject it. */
 function submitPath() {
   if (!board || path.length === 0) return;
   const word = currentWord();
-  const reject = (msg) => {
-    ui.say(msg, 'bad');
-    ui.announce(msg);
-    setTimeout(() => { if (currentWord() === word) ui.say(''); }, 1400);
-  };
-  if (word.length < MIN_WORD) return reject(`Too short — ${MIN_WORD}+ letters`);
-  if (!isWord(word)) return reject('Not a word');
-  if (foundWords.has(word)) return reject('Already found');
+  if (word.length < MIN_WORD) return reject(word, `Too short — ${MIN_WORD}+ letters`);
+  if (!isWord(word)) return reject(word, 'Not a word');
+  if (foundWords.has(word)) return reject(word, 'Already found');
 
-  // The chain: share a letter with the last accepted word and the multiplier grows.
+  // Chain test: the new word must share a letter with the last accepted one.
   const linked = lastWord !== '' && sharesLetter(lastWord, word);
   chain = linked ? chain + 1 : 0;
   const factor = chainFactor(chain);
   const points = wordPoints(word, chain);
+
   score += points;
   wordsFound += 1;
   foundWords.add(word);
@@ -163,14 +195,17 @@ function submitPath() {
   }
 
   ui.addFeedChip(word, points, chain);
-  ui.say(linked ? `${word}  +${points}  (chain ×${factor.toFixed(1)})` : `${word}  +${points}`, 'ok');
+  ui.say(
+    linked ? `${word}  +${points}  (chain ×${factor.toFixed(1)})` : `${word}  +${points}`,
+    'ok',
+  );
   ui.announce(`${word} accepted, ${points} points${linked ? `, chain ${chain}` : ''}.`);
   lastWord = word;
   path = [];
   refresh();
 }
 
-// ---------------------------------------------------------------- flow
+// ------------------------------------------------------------ round flow
 
 function cancelRespawns() {
   for (const t of respawnTimers) clearTimeout(t);
@@ -228,23 +263,23 @@ function endGame() {
   ui.announce(`Game over. Score ${score}. Best ${best}.`);
 }
 
-// ---------------------------------------------------------------- input
+// ------------------------------------------------------------ input wiring
 
 function wireInput() {
   ui.el.board.addEventListener('pointerdown', (ev) => {
-    const t = ev.target.closest('.tile');
-    if (!t) return;
+    const tile = ev.target.closest('.tile');
+    if (!tile) return;
     dragging = true;
-    extendPath(Number(t.dataset.i));
+    extendPath(Number(tile.dataset.i));
   });
   ui.el.board.addEventListener('pointerover', (ev) => {
     if (!dragging) return;
-    const t = ev.target.closest('.tile');
-    if (t) extendPath(Number(t.dataset.i));
+    const tile = ev.target.closest('.tile');
+    if (tile) extendPath(Number(tile.dataset.i));
   });
-  const stop = () => { dragging = false; };
-  window.addEventListener('pointerup', stop);
-  window.addEventListener('pointercancel', stop);
+  const stopDragging = () => { dragging = false; };
+  window.addEventListener('pointerup', stopDragging);
+  window.addEventListener('pointercancel', stopDragging);
 
   ui.el.btnStart.addEventListener('click', startGame);
   ui.el.btnAgain.addEventListener('click', startGame);
@@ -255,36 +290,54 @@ function wireInput() {
   window.addEventListener('keydown', (ev) => {
     const playing = !ui.el.screens.play.classList.contains('hidden');
     if (ev.key === ' ' || ev.key === 'Spacebar') {
-      if (!playing) { ev.preventDefault(); startGame(); }
+      if (!playing) {
+        ev.preventDefault();
+        startGame();
+      }
       return;
     }
     if (!playing) return;
-    if (ev.key === 'Enter') { ev.preventDefault(); submitPath(); }
-    else if (ev.key === 'Backspace') { ev.preventDefault(); undoPath(); }
-    else if (ev.key === 'Escape') { ev.preventDefault(); clearPath(); }
-    else if (/^[a-zA-Z]$/.test(ev.key)) extendByLetter(ev.key);
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      submitPath();
+    } else if (ev.key === 'Backspace') {
+      ev.preventDefault();
+      undoPath();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      clearPath();
+    } else if (/^[a-zA-Z]$/.test(ev.key)) {
+      extendByLetter(ev.key);
+    }
   });
 }
 
-// ---------------------------------------------------------------- shot staging
-// ?shot=play builds a real mid-game scene: it samples real words off the seeded board
-// and submits them through the same submitPath() a player uses.
+// ------------------------------------------------------------ shot staging
+// ?shot=play builds a genuine mid-game scene: it samples real words off the
+// seeded board and submits them through submitPath(), exactly as clicks would.
 
-function sampleWord(rand, boardLocal, dict, maxLen = 8) {
-  // A few randomized self-avoiding walks, biased toward 4-5 letter words (the most
-  // common on a board); return the first dictionary hit.
-  for (let attempt = 0; attempt < 1500; attempt++) {
-    const start = Math.floor(rand() * CELLS);
+/**
+ * Randomized self-avoiding walk biased toward 4-5 letter words (most common on
+ * a board). Returns the first dictionary hit as { word, path }, or null.
+ */
+function sampleWord(randFn, boardLocal, dict, maxLen = 8) {
+  for (let attempt = 0; attempt < 1500; attempt += 1) {
+    const start = Math.floor(randFn() * CELLS);
     if (boardLocal.burning.has(start)) continue;
     const p = [start];
     const used = new Set(p);
-    const r = rand();
-    const len = r < 0.55 ? MIN_WORD : r < 0.85 ? MIN_WORD + 1 : MIN_WORD + 2 + Math.floor(rand() * (maxLen - MIN_WORD - 1));
-    for (let step = 1; step < len; step++) {
-      const last = p[p.length - 1];
-      const opts = neighbors(last).filter((i) => !used.has(i) && !boardLocal.burning.has(i));
+    const r = randFn();
+    const len = r < 0.55
+      ? MIN_WORD
+      : r < 0.85
+        ? MIN_WORD + 1
+        : MIN_WORD + 2 + Math.floor(randFn() * (maxLen - MIN_WORD - 1));
+    for (let step = 1; step < len; step += 1) {
+      const tip = p[p.length - 1];
+      const opts = adjacentTiles(tip).filter((i) =>
+        !used.has(i) && !boardLocal.burning.has(i));
       if (opts.length === 0) break;
-      const next = opts[Math.floor(rand() * opts.length)];
+      const next = opts[Math.floor(randFn() * opts.length)];
       p.push(next);
       used.add(next);
     }
@@ -298,9 +351,8 @@ function stagePlay(dict) {
   startGame();
   // Freeze the clock visually at a plausible mid-game moment.
   secondsLeft = 74;
-  // Sample real words off the seeded board and submit them through submitPath(), the
-  // same path a player's clicks take. A generous attempt budget fills the feed even on
-  // boards that deal few long words.
+  // Submit real sampled words through submitPath(); a generous attempt budget
+  // fills the feed even on boards that deal few long words.
   let attempts = 0;
   let submitted = 0;
   while (submitted < 16 && attempts < 400) {
@@ -315,11 +367,13 @@ function stagePlay(dict) {
   ui.say('');
   // Leave a partial word on the board for the screenshot.
   const open = [];
-  for (let i = 0; i < CELLS; i++) if (!board.burning.has(i)) open.push(i);
+  for (let i = 0; i < CELLS; i += 1) {
+    if (!board.burning.has(i)) open.push(i);
+  }
   if (open.length > 0) {
     const start = open[Math.floor(rand() * open.length)];
     path = [start];
-    const opts = neighbors(start).filter((i) => !board.burning.has(i));
+    const opts = adjacentTiles(start).filter((i) => !board.burning.has(i));
     if (opts.length) path.push(opts[Math.floor(rand() * opts.length)]);
   }
   refresh();
@@ -343,11 +397,18 @@ function stageEnd() {
     { word: 'EMBER', points: 240, length: 5 },
   ];
   clearInterval(timerId);
-  ui.fillEnd({ score, words: wordsFound, burned: burnedCount, longest, best: Math.max(readBest(), score), top: topWords });
+  ui.fillEnd({
+    score,
+    words: wordsFound,
+    burned: burnedCount,
+    longest,
+    best: Math.max(readBest(), score),
+    top: topWords,
+  });
   ui.showScreen('end');
 }
 
-// ---------------------------------------------------------------- boot
+// ------------------------------------------------------------ boot
 
 async function boot() {
   const dict = await loadDictionary();
@@ -356,11 +417,11 @@ async function boot() {
   ui.setTitleBest(readBest());
   wireInput();
 
-  if (shot === 'play') stagePlay(dict);
-  else if (shot === 'end') stageEnd();
+  if (shotMode === 'play') stagePlay(dict);
+  else if (shotMode === 'end') stageEnd();
   else ui.showScreen('title');
 
-  // Let the browser paint twice, then tell the screenshot tool the scene is ready.
+  // Two animation frames: let the browser paint the staged scene first.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     window.__shotReady = true;
   }));

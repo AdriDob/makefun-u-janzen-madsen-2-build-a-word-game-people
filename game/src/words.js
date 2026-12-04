@@ -1,38 +1,47 @@
-// The dictionary: game/words.txt, one lowercase word per line (4-8 letters, from a system
-// word list), fetched once and held in a Set. Everything else in the game asks this module
-// `isWord(w)`; a miss just means "not in the list", never an error.
+// Dictionary access for EMBERWORD. The word list lives in game/words.txt — one
+// lowercase word per line, 4-8 letters, sourced from a system word list. It is
+// fetched once per page load and held in a Set; every lookup flows through
+// that Set. A lookup miss simply means "not a dictionary word", never an error.
 
-let dictPromise = null;
+let pendingDictionary = null;
 
-/** Parse raw words.txt text into a Set of accepted words (upper-case, 4-8 letters). */
-function parseWordList(text) {
-  const words = new Set();
-  for (const line of text.split('\n')) {
-    const w = line.trim().toUpperCase();
-    if (w.length >= 4 && w.length <= 8 && /^[A-Z]+$/.test(w)) words.add(w);
+/** Turn raw words.txt contents into a Set of canonical (upper-case) words. */
+function buildWordSet(rawText) {
+  const accepted = new Set();
+  for (const rawLine of rawText.split('\n')) {
+    const word = rawLine.trim().toUpperCase();
+    if (word.length >= 4 && word.length <= 8 && /^[A-Z]+$/.test(word)) {
+      accepted.add(word);
+    }
   }
-  return words;
+  return accepted;
 }
 
-/** Loads words.txt and resolves to a Set of accepted words (upper-case keys for fast lookup). */
+/**
+ * Fetch words.txt (relative to this module, so it works from any mount path)
+ * and resolve to the word Set. On failure the cached promise is dropped so a
+ * later call can retry instead of replaying the same rejection.
+ */
 export function loadDictionary() {
-  if (!dictPromise) {
-    dictPromise = fetch(new URL('../words.txt', import.meta.url))
-      .then((res) => {
-        if (!res.ok) throw new Error(`words.txt: HTTP ${res.status}`);
-        return res.text();
+  if (!pendingDictionary) {
+    pendingDictionary = fetch(new URL('../words.txt', import.meta.url))
+      .then((response) => {
+        if (!response.ok) throw new Error(`words.txt: HTTP ${response.status}`);
+        return response.text();
       })
-      .then(parseWordList)
+      .then(buildWordSet)
       .catch((err) => {
-        // A failed load must not poison every later call: allow a retry.
-        dictPromise = null;
+        pendingDictionary = null;
         throw err;
       });
   }
-  return dictPromise;
+  return pendingDictionary;
 }
 
-/** Whether `word` (upper-cased here, so any case works) is in the dictionary. */
+/**
+ * Build a membership predicate over an already-loaded Set. The predicate
+ * upper-cases its input, so callers may pass mixed-case words safely.
+ */
 export function makeChecker(words) {
   return (word) => words.has(word.toUpperCase());
 }
